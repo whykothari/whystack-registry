@@ -1,0 +1,5 @@
+source = "vercel-labs/agent-browser/skills/agent-browser"
+commit = "4afc37cda839e2b6c6811c8967cfea98e8193492"
+pinned = 2026-12-22
+license = "Apache-2.0"
+author = "Vercel"

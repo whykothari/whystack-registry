@@ -204,6 +204,13 @@
       "mcpServers": "./mcp.json"
     },
     {
+      "name": "agent-browser",
+      "source": "./plugins/agent-browser",
+      "description": "The agent-browser tool: the agent-browser skill to drive a browser with the agent-browser CLI.",
+      "strict": false,
+      "mcpServers": "./mcp.json"
+    },
+    {
       "name": "apify",
       "source": "./plugins/apify",
       "description": "The Apify tool: web scraping and automation actors.",

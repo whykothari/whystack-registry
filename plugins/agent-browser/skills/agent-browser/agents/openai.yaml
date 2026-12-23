@@ -1,0 +1,5 @@
+interface:
+  display_name: "Agent Browser"
+  short_description: "Drive a browser with the agent-browser CLI"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-browser",
+  "version": "0.1.0",
+  "description": "The agent-browser tool: the agent-browser skill to drive a browser with the agent-browser CLI.",
+  "author": {
+    "name": "whykothari",
+    "url": "https://github.com/whykothari"
+  },
+  "repository": "https://github.com/whykothari/whystack-registry",
+  "license": "Apache-2.0",
+  "extensions": {
+    "com.whykothari.whystack": {
+      "plugin-type": "tool"
+    }
+  }
+}

@@ -176,10 +176,16 @@ def decide(event):
 
 
 def main():
-    result = decide(json.load(sys.stdin))
+    event = json.load(sys.stdin)
+    result = decide(event)
     if not result:
         return
     decision, reason = result
+    # Codex has no "ask" for PreToolUse and lets the call run, so deny and tell the agent to ask.
+    if decision == "ask" and "turn_id" in event:
+        decision = "deny"
+        reason += (" This agent cannot ask the user here, so the call is blocked. Tell the user what matched,"
+                   " ask them to confirm, and try again only after they say yes.")
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,

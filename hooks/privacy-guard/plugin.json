@@ -15,6 +15,9 @@
   "extensions": {
     "com.whykothari.whystack": {
       "plugin-type": "hook"
+    },
+    "com.openai": {
+      "hooks": "./hooks/hooks.json"
     }
   }
 }

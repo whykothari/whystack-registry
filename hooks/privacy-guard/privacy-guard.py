@@ -4,7 +4,8 @@
 Checks outbound tools (web, third-party MCP connectors, network shell commands).
 A term from ~/.claude/hooks/private-terms.txt denies the call. A pattern match,
 such as an email address, a card number, or an API key, asks first, because a
-pattern can also match data that is not personal.
+pattern can also match data that is not personal. Codex cannot ask, so there
+a pattern match denies too.
 
 private-terms.txt stays on each Mac and never goes in a repo:
   one term per line, # for a comment
@@ -181,11 +182,12 @@ def main():
     if not result:
         return
     decision, reason = result
-    # Codex has no "ask" for PreToolUse and lets the call run, so deny and tell the agent to ask.
+    # Codex has no "ask" for PreToolUse and lets the call run, so deny and let the user run the call.
     if decision == "ask" and "turn_id" in event:
         decision = "deny"
-        reason += (" This agent cannot ask the user here, so the call is blocked. Tell the user what matched,"
-                   " ask them to confirm, and try again only after they say yes.")
+        reason += (" This agent cannot ask the user here, so the call is blocked. Do not retry it"
+                   " or reword it to pass. Tell the user what matched, and ask them to run the call themselves"
+                   " if they approve it.")
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,

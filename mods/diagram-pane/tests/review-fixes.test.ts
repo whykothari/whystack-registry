@@ -1,34 +1,12 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 import { parseMermaid } from '../hooks/draw.js'
 import { toMermaid } from '../hooks/graph.js'
 import { fileName } from '../hooks/register.js'
+import { call, get, MAP, PIN, USAGE, world } from './world'
 
 // One test per finding of the PR #11 review
 
-const USAGE = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
-const PIN = 'Here is the flow:\n\n```mermaid\nflowchart TD\n  A[Cart] --> B[Pay]\n```\n'
-const MAP = `flowchart TD
-  web[web.tf] --> net
-  subgraph net [network.tf]
-    vpc[VPC] --> sub[Subnets]
-  end`
-
-type Answer = { deny?: string; result?: unknown }
-const call = async ($: any, input: Record<string, unknown>) => (await $.tool.call(input as never)) as Answer
-const get = async ($: any) => String((await call($, { tool: 'mcp__diagram-pane__diagram_get' })).result)
 const set = ($: any, input: Record<string, unknown>) => call($, { tool: 'mcp__diagram-pane__diagram_set', ...input })
-
-function world(on: any, messages: () => unknown[] = () => [
-  { role: 'user', text: 'explain checkout', toolUses: [] },
-  { role: 'assistant', text: PIN, toolUses: [] },
-]) {
-  mock.store(on)
-  mock.env(on, {})
-  mock.clock(on)
-  on('session.id', () => ({ value: 's1' }))
-  on('ui.panes', () => ({ value: [{ id: 'diagrams', title: 'Diagrams', isPlaced: true }] }))
-  on('session.messages', () => ({ value: messages() }))
-}
 
 const mount = ($: any) => $.ui.mount({
   plugin: 'diagram-pane', surface: 'terminal', component: 'Pane', requestId: 'diagrams',

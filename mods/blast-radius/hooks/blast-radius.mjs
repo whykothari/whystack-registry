@@ -632,11 +632,7 @@ async function measurePush($, risk, cwd) {
   const spec = (positional[1] ?? "").replace(/^\+/, "");
   let [source, branch] = spec.includes(":") ? spec.split(":") : [spec, spec];
   branch = (branch ?? "").replace(/^refs\/heads\//, "");
-  if (!branch) {
-    const head = await $.process.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], { cwd, timeoutMs: 10000 });
-    branch = head.stdout.trim();
-    source = "HEAD";
-  } else if (branch === "HEAD") {
+  if (!branch || branch === "HEAD") {
     // `git push origin HEAD` pushes the current branch to its namesake.
     const head = await $.process.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], { cwd, timeoutMs: 10000 });
     branch = head.stdout.trim();

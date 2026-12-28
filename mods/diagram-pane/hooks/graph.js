@@ -11,7 +11,7 @@
 
 const KIND_BOX = { file: 'single', component: 'round', step: 'double' }
 
-export const clone = g => JSON.parse(JSON.stringify(g))
+const clone = g => JSON.parse(JSON.stringify(g))
 
 export const boxOf = kind => KIND_BOX[kind] || 'single'
 

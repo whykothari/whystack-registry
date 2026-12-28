@@ -1,6 +1,7 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 import { parseMermaid } from '../hooks/draw.js'
 import { adoptIds, applyOps, carrySubs, levelAt, setLevel, toMermaid } from '../hooks/graph.js'
+import { call, get, MAP, USAGE, world } from './world'
 
 const NESTED = `flowchart TD
   U[User] --> API
@@ -81,28 +82,9 @@ test('carrySubs keeps details on surviving boxes', async () => {
 // Claude's tools, through the engine
 // ---------------------------------------------------------------------------
 
-const REPLY = 'Here is the flow:\n\n```mermaid\nflowchart TD\n  A[Cart] --> B[Pay]\n```\n'
-
-function world(on: any) {
-  mock.store(on)
-  mock.env(on, {})
-  mock.clock(on)
-  on('session.id', () => ({ value: 's1' }))
-  on('ui.panes', () => ({ value: [{ id: 'diagrams', title: 'Diagrams', isPlaced: true }] }))
-  on('session.messages', () => ({
-    value: [
-      { role: 'user', text: 'explain checkout', toolUses: [] },
-      { role: 'assistant', text: REPLY, toolUses: [] },
-    ],
-  }))
-}
-
-type Answer = { deny?: string; result?: unknown }
-const call = async ($: any, input: Record<string, unknown>) => (await $.tool.call(input as never)) as Answer
-
 test('diagram_set changes a pin, goes into a box, and diagram_get reads it back', async ($, on) => {
   world(on)
-  const got = String((await call($, { tool: 'mcp__diagram-pane__diagram_get' })).result)
+  const got = await get($)
   expect(got).toContain('## pin:1: "Here is the flow"')
   expect(got).toContain('A["Cart"]')
   expect(got).toContain('A --> B')
@@ -115,7 +97,7 @@ test('diagram_set changes a pin, goes into a box, and diagram_get reads it back'
   const inner = await call($, { tool: 'mcp__diagram-pane__diagram_set', target: 'pin:1', path: ['B'], mermaid: 'flowchart TD\n  A[Card] --> V[Verify]' })
   expect(String(inner.result)).toContain('B_A["Card"]')
 
-  const after = String((await call($, { tool: 'mcp__diagram-pane__diagram_get' })).result)
+  const after = await get($)
   expect(after).toContain('The pane shows: Here is the flow › Pay')
   expect(after).toContain('subgraph B["Pay"]')
   expect(after).toContain('edited')
@@ -128,7 +110,7 @@ test('diagram_set draws a map when there is none', async ($, on) => {
   world(on)
   const r = await call($, { tool: 'mcp__diagram-pane__diagram_set', target: 'map', mermaid: 'flowchart TD\n  s[stack.tf] --> v[vpc.tf]', title: 'infra' })
   expect(r.deny).toBe(undefined)
-  const got = String((await call($, { tool: 'mcp__diagram-pane__diagram_get' })).result)
+  const got = await get($)
   expect(got).toContain('## map: "infra"')
   expect(got).toContain('s["stack.tf"]')
   expect(got).toContain('s --> v')
@@ -137,14 +119,6 @@ test('diagram_set draws a map when there is none', async ($, on) => {
 // ---------------------------------------------------------------------------
 // The pane: going into a box, back out, and a typed change
 // ---------------------------------------------------------------------------
-
-const MAP = `flowchart TD
-  web[web.tf] --> net
-  subgraph net [network.tf]
-    vpc[VPC] --> sub[Subnets]
-  end`
-
-const USAGE = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`the pane opens a box, goes back, and takes a typed change (${surface})`, async ($, on) => {
@@ -163,7 +137,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     await ui.input({ key: 'edit-map-net', text: 'add a NAT gateway' } as never)
     expect(await ui.find({ key: 'node:nat' })).toBeDefined()
-    const got = String((await call($, { tool: 'mcp__diagram-pane__diagram_get' })).result)
+    const got = await get($)
     expect(got).toContain('nat["NAT gateway"]')
     expect(got).toContain('edited')
 
@@ -184,7 +158,7 @@ test('a box with no detail gets one from a fork, kept on the map', async ($, on)
   await ui.press({ key: 'node:web' } as never)
   // The detail's "web" clashes with the box it sits in, so it is renamed
   expect(await ui.find({ key: 'node:web_web' })).toBeDefined()
-  const got = String((await call($, { tool: 'mcp__diagram-pane__diagram_get' })).result)
+  const got = await get($)
   expect(got).toContain('subgraph web["web.tf"]')
   expect(got).toContain('web_web --> tg')
 })

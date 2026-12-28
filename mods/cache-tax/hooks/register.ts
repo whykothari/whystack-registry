@@ -25,8 +25,8 @@ const PRICES: Array<[string, number, number, number]> = [
   ['haiku', 0.1, 2, 5],
 ]
 
-type PingRecord = { at: number; read: number; write: number; usd: number | null; warm: boolean }
-type Miss = { at: number; tokens: number; usd: number | null }
+type PingRecord = { read: number; usd: number | null }
+type Miss = { usd: number | null }
 type GuardMode = 'refuse' | 'warn'
 
 export type State = {
@@ -175,15 +175,12 @@ function everyKey(s: State): string {
   return `${KEY_EVERY}:${s.sid}`
 }
 
-/** Clears this session's own dead window and the bare keys a store written before 2.1.1 still holds. Other sessions' keys are never touched: a read followed by a delete cannot be made atomic against their renewal. */
+/** Clears this session's own dead window. Other sessions' keys are never touched: a read followed by a delete cannot be made atomic against their renewal. */
 async function prune($: EngineInterface, s: State, now: number) {
-  for (const key of [KEY_DEADLINE, deadlineKey(s)]) {
-    const deadline = await $.store.get(key)
-    if (deadline === undefined) continue
-    if (typeof deadline === 'number' && deadline > now) continue
-    await $.store.delete(key)
-    await $.store.delete(KEY_EVERY + key.slice(KEY_DEADLINE.length))
-  }
+  const deadline = await $.store.get(deadlineKey(s))
+  if (deadline === undefined || (typeof deadline === 'number' && deadline > now)) return
+  await $.store.delete(deadlineKey(s))
+  await $.store.delete(everyKey(s))
 }
 
 async function stop($: EngineInterface, s: State, why: string | null, forgetAlways = false) {
@@ -243,7 +240,7 @@ async function ping($: EngineInterface, s: State) {
   // A warm ping reads the prefix and writes only its own message; a write of a tenth of the read or more means the prefix broke.
   const warm = u.cache_read_input_tokens > 0 && u.cache_creation_input_tokens < 0.1 * u.cache_read_input_tokens
   const usd = price ? pingUsd(u, price) : null
-  s.last = { at: now, read: u.cache_read_input_tokens, write: u.cache_creation_input_tokens, usd, warm }
+  s.last = { read: u.cache_read_input_tokens, usd }
   if (!warm) return stop($, s, `the ping read ${fmtTok(u.cache_read_input_tokens)} and wrote ${fmtTok(u.cache_creation_input_tokens)} tokens (${fmtUsd(usd)}), the cache was already gone`)
   s.lastRequestAt = now
   await arm($, s)
@@ -494,7 +491,7 @@ export const register: Register = on => {
       if (full || s.coldWritePending) {
         const price = priceOf(s.lastModel)
         const usd = price ? write * price[1] / 1e6 : null
-        s.misses.push({ at: now, tokens: write, usd })
+        s.misses.push({ usd })
         if (s.deadline < now + AUTO_WARM_MS) {
           await startWindow($, s, AUTO_WARM_MS, s.every)
           $.ui.log(`cold write of ${fmtTok(write)} tokens paid (${fmtUsd(usd)}). Keeping the cache warm for ${fmtDuration(AUTO_WARM_MS)} so it is not paid again today; /keepwarm off to stop.`)

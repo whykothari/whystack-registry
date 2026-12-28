@@ -250,9 +250,10 @@ describe('cache indicator', () => {
       const w = world(on, [])
       await $.session.start({ ...session, surface })
       await $.turn.complete(turn())
-      await $.command.run(run('keepwarm', '90m'))
+      const armed = await $.command.run(run('keepwarm', '90m'))
+      const card = await $.command.run(run('cache-tax', 'status'))
       expect(w.status.at(-1)).toBe('keepwarm 1h30m left · ping in 50m')
-      expect(w.status.at(-1)).not.toMatch(/\x1b/)
+      expect(`${armed.text}\n${card.text}`).not.toMatch(/\x1b/)
       expect(w.forks.length).toBe(0)
     })
   }
@@ -388,7 +389,7 @@ describe('guard', () => {
     s.ctx = 200000
     s.lastRequestAt = START - 2 * HOUR
     s.ackedAt = s.lastRequestAt
-    s.misses = [{ at: START, tokens: 200000, usd: 4 }]
+    s.misses = [{ usd: 4 }]
     let cancelled = false
     s.pending = { cancel: () => { cancelled = true } }
     resetForClear(s)
@@ -804,12 +805,11 @@ describe('store per session', () => {
     expect(store.get('guard')).toBe('warn')
   })
 
-  test('legacy bare keys are cleared on start; other sessions\' keys, live or dead, and the global switches stay', async ($, on) => {
+  test('other sessions\' keys, live or dead, and the global switches stay on start', async ($, on) => {
     mock.clock(on, { now: START })
     const store = new Map<string, unknown>([
       ['deadline:old1', START - 8 * 24 * HOUR], ['every:old1', MIN],
       ['deadline:old2', 0],
-      ['deadline', 0], ['every', MIN],
       ['deadline:live', START + HOUR], ['every:live', 2 * MIN],
       ['guard', 'warn'],
     ])

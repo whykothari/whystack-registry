@@ -289,15 +289,8 @@ async function refreshMap($, messages, force) {
     await redraw($)
     const r = await $.model.fork({ prompt: FORK_PROMPT + (base ? basePrompt(base) : '') })
     if (gen !== S.gen) return // /clear ran meanwhile: this map is the old session's
-    if (!r.isAnswered) {
-      S.note = r.reason === 'nothing-to-fork' ? 'Nothing to map yet. Send a prompt first' : 'The map failed: ' + r.reason
-      return
-    }
-    const map = parseMap(r.text)
-    if (!map) {
-      S.note = 'The reply was not a map: ' + short(r.text.replace(/\s+/g, ' '), 60)
-      return
-    }
+    const map = readMap(r, 'map', 'map')
+    if (!map) return
     // Someone changed the map while the fork ran: their change wins over a map
     // drawn from what was there before it
     if (S.mapEdits !== edits) {
@@ -320,8 +313,23 @@ async function refreshMap($, messages, force) {
   }
 }
 
+// True when the fork gave no answer; the note then says why
+function forkFailed(r, verb, what) {
+  if (r.isAnswered) return false
+  S.note = r.reason === 'nothing-to-fork' ? `Nothing to ${verb} yet. Send a prompt first` : `The ${what} failed: ${r.reason}`
+  return true
+}
+
+// The map in a fork's reply, or null with a note that says why there is none
+function readMap(r, verb, what) {
+  if (forkFailed(r, verb, what)) return null
+  const map = parseMap(r.text)
+  if (!map) S.note = 'The reply was not a map: ' + short(r.text.replace(/\s+/g, ' '), 60)
+  return map
+}
+
 // A fork's JSON becomes the same { nodes, edges } shape a mermaid chart parses to
-export function parseMap(text) {
+function parseMap(text) {
   try {
     const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1))
     const nodes = (json.nodes || []).slice(0, 10).map(n => ({
@@ -486,15 +494,8 @@ async function expand($, view) {
   try {
     const r = await $.model.fork({ prompt: DETAIL_PROMPT(crumbs(parentView).join(' › '), parent, node) })
     if (gen !== S.gen) return
-    if (!r.isAnswered) {
-      S.note = r.reason === 'nothing-to-fork' ? 'Nothing to draw yet. Send a prompt first' : 'The drawing failed: ' + r.reason
-      return
-    }
-    const detail = parseMap(r.text)
-    if (!detail) {
-      S.note = 'The reply was not a map: ' + short(r.text.replace(/\s+/g, ' '), 60)
-      return
-    }
+    const detail = readMap(r, 'draw', 'drawing')
+    if (!detail) return
     // The diagram may have changed while the fork ran: attach only to a box that
     // is still there and still has no detail
     const root = rootGraph(view)
@@ -565,7 +566,7 @@ const TOOLS = [
 ]
 
 // What diagram_get returns: every diagram as mermaid, and where the user is
-export function describe() {
+function describe() {
   normalizeView()
   const out = [`The pane shows: ${crumbs().join(' › ')}` +
     (S.view.path.length ? `  (path ${JSON.stringify(S.view.path)} in ${S.view.root === 'map' ? '"map"' : `"pin:${S.pins.indexOf(pinOf(S.view.code)) + 1}"`})` : '')]
@@ -602,7 +603,7 @@ function resolveTarget(target) {
 }
 
 // Apply { path, mermaid, ops, title } at `view`, show the changed level, and say what changed
-export function setDiagram(view, input) {
+function setDiagram(view, input) {
   const { mermaid, ops, title } = input
   const path = [...view.path, ...(Array.isArray(input.path) ? input.path.map(String) : [])]
   if (!mermaid && !ops?.length && !title) throw new Error('give mermaid, ops or title')
@@ -697,10 +698,7 @@ async function editByFork($, text) {
   try {
     const r = await $.model.fork({ prompt: EDIT_PROMPT(crumbs(view).join(' › '), source, text) })
     if (gen !== S.gen) return
-    if (!r.isAnswered) {
-      S.note = r.reason === 'nothing-to-fork' ? 'Nothing to draw yet. Send a prompt first' : 'The drawing failed: ' + r.reason
-      return
-    }
+    if (forkFailed(r, 'draw', 'drawing')) return
     // The chart is in a code fence, or starts at a line of its own that opens with
     // flowchart or graph (never at those words inside the prose before it)
     const fenced = r.text.match(/```(?:mermaid)?\s*\n([\s\S]*?)```/)

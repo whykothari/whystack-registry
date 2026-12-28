@@ -159,6 +159,15 @@ export function mapper(root: string, prefix: string): (rel: string) => string | 
   return rel => (rel.startsWith(prefix) ? join(root, rel.slice(prefix.length).replace(/\/$/, '')).replace(/\/$/, '') : null)
 }
 
+function foldersTo(path: string, root: string): string[] {
+  const out: string[] = []
+  for (let dir = dirname(path); dir.length >= root.length && dir !== '/'; dir = dirname(dir)) {
+    out.push(dir)
+    if (dir === root) break
+  }
+  return out
+}
+
 export function parseGit(stdout: string, root: string, prefix: string): GitStatus {
   const map = mapper(root, prefix)
   const git: Record<string, string> = {}
@@ -193,12 +202,7 @@ export function parseGit(stdout: string, root: string, prefix: string): GitStatu
           : (['D', 'M', 'R', 'C', 'A', 'T'].find(c => xy.includes(c)) ?? '')
     if (!letter) continue
     git[path] = stronger(git[path], letter)
-    let dir = dirname(path)
-    while (dir.length >= root.length && dir !== '/') {
-      git[dir] = stronger(git[dir], letter)
-      if (dir === root) break
-      dir = dirname(dir)
-    }
+    for (const dir of foldersTo(path, root)) git[dir] = stronger(git[dir], letter)
   }
   return { git, ignored, untrackedDirs, branch, files }
 }
@@ -229,12 +233,9 @@ export function parseNumstat(stdout: string, root: string, prefix: string, into:
 export function rollUp(diff: Record<string, [number, number]>, root: string): Record<string, [number, number]> {
   const out: Record<string, [number, number]> = { ...diff }
   for (const [path, [add, del]] of Object.entries(diff)) {
-    let dir = dirname(path)
-    while (dir.length >= root.length && dir !== '/') {
+    for (const dir of foldersTo(path, root)) {
       const prev = out[dir] ?? [0, 0]
       out[dir] = [prev[0] + add, prev[1] + del]
-      if (dir === root) break
-      dir = dirname(dir)
     }
   }
   return out
@@ -244,13 +245,10 @@ export function rollCounts(files: Record<string, Change>, root: string): Record<
   const out: Record<string, [number, number, number]> = {}
   const slot = { new: 0, mod: 1, del: 2 } as const
   for (const [path, change] of Object.entries(files)) {
-    let dir = dirname(path)
-    while (dir.length >= root.length && dir !== '/') {
+    for (const dir of foldersTo(path, root)) {
       const cur = out[dir] ?? [0, 0, 0]
       cur[slot[change]] += 1
       out[dir] = cur
-      if (dir === root) break
-      dir = dirname(dir)
     }
   }
   return out

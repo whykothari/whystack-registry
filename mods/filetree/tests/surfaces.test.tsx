@@ -113,6 +113,25 @@ function world(on: any, w: World, ran: Ran) {
 
 const paneProps = (bodyColumns: number) => ({ title: 'Files', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }) as any
 
+const scrolledProps = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
+
+const SIXTY = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])
+
+async function openPane($: any, clock: any, cwd: string, surface = 'terminal', props = paneProps(60)) {
+  await $.session.start({ cwd, surface, isInteractive: true })
+  await clock.settle()
+  return $.ui.mount({ plugin: 'filetree', surface, component: 'Pane', requestId: 'filetree', props })
+}
+
+async function doubleClick(ui: any, id: string) {
+  await ui.post({ press: id }, { in: 'rows' })
+  await ui.post({ press: id }, { in: 'rows' })
+}
+
+async function rowsOf(ui: any) {
+  return ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props
+}
+
 async function texts(ui: any): Promise<string> {
   const rows = JSON.stringify(await ui.drawn({ in: 'rows' }))
   return JSON.stringify(await ui.drawn()) + rows
@@ -129,9 +148,7 @@ test('macOS Claude Code app: desktop pane draws, selects, opens with open', { ti
     dirs: { [root]: [['src', 'dir'], ['README.md', 'file'], ['notes.md', 'file']], [`${root}/src`]: [['a.ts', 'file']] },
     status: '## main...origin/main\0 M src/a.ts\0?? notes.md\0', numstat: '3\t1\tsrc/a.ts\0',
   }, ran)
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root, 'desktop')
   await clock.settle()
   const shown = await texts(ui)
   for (const word of ['README.md', 'notes.md', 'src', 'main', 'origin/main']) expect(shown).toContain(word)
@@ -177,9 +194,7 @@ test('Windows: backslash paths shimmer, open hands the path to PowerShell as dat
     dirs: { [root]: [['src', 'dir'], ['README.md', 'file'], ['a&calc&%USERNAME%.txt', 'file']], [`${root}/src`]: [['a.ts', 'file']] },
     status: '## main\0 M src/a.ts\0', numstat: '1\t0\tsrc/a.ts\0',
   }, ran)
-  await $.session.start({ cwd: 'C:\\Users\\k\\proj', surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, 'C:\\Users\\k\\proj')
   await clock.settle()
   expect(await texts(ui)).toContain('README.md')
   await $.tool.call({ tool: 'Edit', file_path: 'C:\\Users\\k\\proj\\src\\a.ts', old_string: 'a', new_string: 'b' } as any)
@@ -189,8 +204,7 @@ test('Windows: backslash paths shimmer, open hands the path to PowerShell as dat
   expect(shown).toContain('+1')
   await $.tool.call({ tool: 'Bash', command: 'echo x >> src/a.ts' } as any)
   await clock.settle()
-  await ui.post({ press: `${root}/a&calc&%USERNAME%.txt` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a&calc&%USERNAME%.txt` }, { in: 'rows' })
+  await doubleClick(ui, `${root}/a&calc&%USERNAME%.txt`)
   await clock.settle()
   expect(ran.find(a => a[0] === 'powershell')?.at(-1)).toContain('UseShellExecute = $true')
   expect(envs.at(-1)).toEqual({ PANE_OPEN_TARGET: 'C:\\Users\\k\\proj\\a&calc&%USERNAME%.txt' })
@@ -202,9 +216,7 @@ test('Linux unchanged: GNU find -newermt outside a repo, xdg-open detached', { t
   const ran: Ran = []
   const root = '/home/k/scratch'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a\\b.txt', 'file'], ['c.txt', 'file']] }, status: '', numstat: '' }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await clock.settle()
   expect(await texts(ui)).toContain('a\\\\b.txt')
   await $.tool.call({ tool: 'Bash', command: 'echo hi > c.txt' } as any)
@@ -212,8 +224,7 @@ test('Linux unchanged: GNU find -newermt outside a repo, xdg-open detached', { t
   const find = ran.find(a => a[0] === 'find')
   expect(find).toContain('-newermt')
   expect(ran.some(a => a[0] === 'touch')).toBe(false)
-  await ui.post({ press: `${root}/c.txt` }, { in: 'rows' })
-  await ui.post({ press: `${root}/c.txt` }, { in: 'rows' })
+  await doubleClick(ui, `${root}/c.txt`)
   await clock.settle()
   const opener = ran.find(a => a[0] === 'sh' && a[2]?.includes('setsid -f -w'))
   expect(opener?.[2]).toContain('</dev/null >/dev/null 2>&1')
@@ -222,16 +233,13 @@ test('Linux unchanged: GNU find -newermt outside a repo, xdg-open detached', { t
 })
 
 test('macOS app: every header button and the search box work on the desktop surface', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/Users/k/proj'
   const clock = world(on, {
     os: 'darwin', env: { HOME: '/Users/k' }, cwd: root, top: root,
     dirs: { [root]: [['src', 'dir'], ['.env', 'file'], ['README.md', 'file']], [`${root}/src`]: [['a.ts', 'file']], '/Users/k': [['proj', 'dir']] },
     status: '## main\0', numstat: '',
-  }, ran)
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  }, [])
+  const ui = await openPane($, clock, root, 'desktop')
   await clock.settle()
   expect(await texts(ui)).toContain('.env')
   await ui.press({ key: 'hidden' })
@@ -273,9 +281,7 @@ test('NotebookEdit refreshes git and lists the notebook folder', { timeoutMs: 20
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['nb', 'dir']], [`${root}/nb`]: [['a.ipynb', 'file']] }, status: '## main\0 M nb/a.ipynb\0', numstat: '4\t2\tnb/a.ipynb\0' }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await clock.settle()
   const before = ran.filter(a => a[0] === 'git' && a.includes('status')).length
   await $.tool.call({ tool: 'NotebookEdit', notebook_path: `${root}/nb/a.ipynb`, new_source: 'x' } as any)
@@ -288,32 +294,26 @@ test('NotebookEdit refreshes git and lists the notebook folder', { timeoutMs: 20
 })
 
 test('long trees scroll: wheel, scrollbar drag, and a click does not jump the view', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/big'
-  const names = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: SIXTY }, status: '', numstat: '' }, [])
+  const ui = await openPane($, clock, root, 'terminal', scrolledProps)
   await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props })
-  await clock.settle()
-  const rowsOf = async () => ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props
-  let p = await rowsOf()
+  let p = await rowsOf(ui)
   expect(p.bar).toBeDefined()
   expect(p.rows[0].id).toBe(`${root}/f00.txt`)
   expect(JSON.stringify(p.rows)).not.toContain('below')
   await $.ui.scroll({ component: 'Pane', requestId: 'filetree', by: 1 } as any)
   await clock.settle()
-  p = await rowsOf()
+  p = await rowsOf(ui)
   expect(p.rows[0].id).toBe(`${root}/f03.txt`)
   await ui.post({ scrollTo: 1 }, { in: 'rows' })
   await clock.settle()
-  p = await rowsOf()
+  p = await rowsOf(ui)
   expect(p.rows.at(-1).id).toBe(`${root}/f59.txt`)
   const first = p.rows[0].id
   await ui.post({ press: p.rows[5].id }, { in: 'rows' })
   await clock.settle()
-  p = await rowsOf()
+  p = await rowsOf(ui)
   expect(p.rows[0].id).toBe(first)
   expect(p.active).toBe(p.rows[5].id)
   await ui.unmount()
@@ -321,17 +321,12 @@ test('long trees scroll: wheel, scrollbar drag, and a click does not jump the vi
 
 test('desktop: a long tree draws every row and leaves the wheel to the app', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/Users/k/big'
-  const names = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])
-  const clock = world(on, { os: 'darwin', env: { HOME: '/Users/k', TMPDIR: '/var/folders/x/T/' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
+  const clock = world(on, { os: 'darwin', env: { HOME: '/Users/k', TMPDIR: '/var/folders/x/T/' }, cwd: root, top: '', dirs: { [root]: SIXTY }, status: '', numstat: '' }, [])
   const appScrolls: number[] = []
   on('ui.scroll', (_$: any, e: any) => (appScrolls.push(e.by), {}))
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  const ui = await openPane($, clock, root, 'desktop', scrolledProps)
   await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props })
-  await clock.settle()
-  const rowsOf = async () => ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props
-  let p = await rowsOf()
+  let p = await rowsOf(ui)
   expect(p.bar).toBeUndefined()
   expect(p.rows.length).toBe(60)
   expect(p.rows.at(-1).id).toBe(`${root}/f59.txt`)
@@ -339,7 +334,7 @@ test('desktop: a long tree draws every row and leaves the wheel to the app', { t
   expect(await $.ui.scroll(wheel as any)).toEqual({})
   expect(appScrolls).toEqual([1])
   await clock.settle()
-  p = await rowsOf()
+  p = await rowsOf(ui)
   expect(p.rows.length).toBe(60)
   expect(p.rows[0].id).toBe(`${root}/f00.txt`)
   await ui.unmount()
@@ -347,16 +342,13 @@ test('desktop: a long tree draws every row and leaves the wheel to the app', { t
 
 async function scrolledTree($: any, on: any) {
   const root = '/home/k/big'
-  const files = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])
   const kids = Array.from({ length: 5 }, (_, i) => [`a${i}.txt`, 'file'] as [string, 'file'])
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a', 'dir'], ...files], [`${root}/a`]: kids }, status: '', numstat: '' }, [])
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } } })
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a', 'dir'], ...SIXTY], [`${root}/a`]: kids }, status: '', numstat: '' }, [])
+  const ui = await openPane($, clock, root, 'terminal', scrolledProps)
   await clock.settle()
   await $.ui.scroll({ component: 'Pane', requestId: 'filetree', by: 1 } as any)
   await clock.settle()
-  const ids = async () => (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string }[]).map(r => r.id)
+  const ids = async () => ((await rowsOf(ui)).rows as { id: string }[]).map(r => r.id)
   expect((await ids())[0]).toBe(`${root}/f02.txt`)
   return { root, clock, ui, ids }
 }
@@ -405,9 +397,7 @@ test('watches only git metadata, copies paths, clears search, Home and End', { t
   on('classic.FileChanged', () => ({}))
   const started = await $.classic.SessionStart({ source: 'startup', cwd: root } as any)
   expect((started as any).watchPaths).toEqual([`${root}/.git/index`, `${root}/.git/HEAD`])
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await clock.settle()
   await ui.post({ copy: `${root}/b.txt` }, { in: 'rows' })
   await ui.post({ copy: `${root}/b.txt`, shift: true }, { in: 'rows' })
@@ -421,11 +411,10 @@ test('watches only git metadata, copies paths, clears search, Home and End', { t
   expect(await ui.find({ key: 'clear' })).toBeUndefined()
   await ui.post({ key: 'end' }, { in: 'rows' })
   await clock.settle()
-  const rowsOf = async () => ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props
-  expect((await rowsOf()).active).toBe(`${root}/c.txt`)
+  expect((await rowsOf(ui)).active).toBe(`${root}/c.txt`)
   await ui.post({ key: 'home' }, { in: 'rows' })
   await clock.settle()
-  expect((await rowsOf()).active).toBe(`${root}/.git`)
+  expect((await rowsOf(ui)).active).toBe(`${root}/.git`)
   const before = ran.filter(a => a.includes('status')).length
   await $.classic.FileChanged({ file_path: `${root}/.git/index`, event: 'change' } as any)
   await clock.advance(400)
@@ -434,9 +423,8 @@ test('watches only git metadata, copies paths, clears search, Home and End', { t
 })
 
 test('sidebar only: no pane in the default layout, and an inline pane closes itself', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }, [])
   const opened = opens
   const closed: unknown[] = []
   on('ui.close', (_$: any, e: any) => {
@@ -456,9 +444,8 @@ test('sidebar only: no pane in the default layout, and an inline pane closes its
 })
 
 test('in the desktop app /filetree opens the pane without the terminal layout checks', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }, [])
   on('session.surfaces', () => ({ value: ['desktop'] }))
   await $.session.start({ cwd: root, surface: null, isInteractive: false })
   await clock.settle()
@@ -474,9 +461,8 @@ const shimmer = (name: string, tone: string) => `"t":${JSON.stringify(name)},"sh
 const fullscreen = (args: string) => ({ command: 'filetree', args, origin: { kind: 'person' }, presentation: { isFullscreen: true, columns: 200 } }) as any
 
 test('after /clear the tree rebuilds itself, keeps a pinned folder, and an empty root never loops', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }, [])
   on('classic.SessionStart', () => ({}))
   expect(ancestorsOf('/repo/a.ts', '')).toEqual([])
   expect(ancestorsOf('/repo2/a.ts', '/repo')).toEqual([])
@@ -500,11 +486,8 @@ test('opener failures show a toast instead of failing silently', { timeoutMs: 20
   const ran: Ran = []
   const root = '/Users/k/proj'
   const clock = world(on, { os: 'darwin', env: { HOME: '/Users/k' }, cwd: root, top: '', dirs: { [root]: [['a.xyz', 'file']] }, status: '', numstat: '', exits: { open: [1, 'No application knows how to open a.xyz\n'] } }, ran)
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
-  await ui.post({ press: `${root}/a.xyz` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a.xyz` }, { in: 'rows' })
+  const ui = await openPane($, clock, root, 'desktop')
+  await doubleClick(ui, `${root}/a.xyz`)
   await clock.settle()
   expect(ran).toContainEqual(['open', '--', `${root}/a.xyz`])
   expect(ran.some(a => a[0] === 'toast' && (a[1] ?? '').includes('No application knows how to open a.xyz'))).toBe(true)
@@ -515,11 +498,8 @@ test('open with: a double-click and Enter run the configured command instead of 
   const ran: Ran = []
   const root = '/Users/k/my proj'
   const clock = world(on, { os: 'darwin', env: { HOME: '/Users/k' }, cwd: root, top: '', dirs: { [root]: [['a b.md', 'file'], ['c.md', 'file']] }, status: '', numstat: '', exits: { glow: [1, 'glow: no such file\n'] } }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
-  await ui.post({ press: `${root}/a b.md` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a b.md` }, { in: 'rows' })
+  const ui = await openPane($, clock, root)
+  await doubleClick(ui, `${root}/a b.md`)
   await clock.settle()
   expect(ran).toContainEqual(['glow', '-p', `${root}/a b.md`, '--dir', root])
   expect(ran.some(a => a[0] === 'open')).toBe(false)
@@ -539,11 +519,8 @@ test('open with preview: a double-click shows the file in the pane, left goes ba
     dirs: { [root]: [['notes.md', 'file'], ['a.ts', 'file'], ['blob.bin', 'file']] },
     files: { [`${root}/notes.md`]: '# Title\r\n\nSome *notes*\u0007', [`${root}/a.ts`]: `const a = 1\n${'a++\n'.repeat(60)}`, [`${root}/blob.bin`]: 'PK\u0000\u0003' },
   }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
-  await ui.post({ press: `${root}/notes.md` }, { in: 'rows' })
-  await ui.post({ press: `${root}/notes.md` }, { in: 'rows' })
+  const ui = await openPane($, clock, root)
+  await doubleClick(ui, `${root}/notes.md`)
   await clock.settle()
   let shown = JSON.stringify(await ui.drawn())
   expect(shown).toContain('# Title\\n\\nSome *notes*"')
@@ -554,8 +531,7 @@ test('open with preview: a double-click shows the file in the pane, left goes ba
   await ui.press({ key: 'back' })
   await clock.settle()
   expect(await texts(ui)).toContain('a.ts')
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
+  await doubleClick(ui, `${root}/a.ts`)
   await clock.settle()
   shown = JSON.stringify(await ui.drawn())
   expect(shown).toContain('const a = 1')
@@ -569,15 +545,13 @@ test('open with preview: a double-click shows the file in the pane, left goes ba
   await ui.post({ key: 'left' }, { in: 'rows' })
   await clock.settle()
   expect(await texts(ui)).toContain('notes.md')
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
+  await doubleClick(ui, `${root}/a.ts`)
   await clock.settle()
   await ui.press({ key: 'external' })
   await clock.settle()
   expect(ran).toContainEqual(['open', '--', `${root}/a.ts`])
   await ui.press({ key: 'back' })
-  await ui.post({ press: `${root}/blob.bin` }, { in: 'rows' })
-  await ui.post({ press: `${root}/blob.bin` }, { in: 'rows' })
+  await doubleClick(ui, `${root}/blob.bin`)
   await clock.settle()
   shown = JSON.stringify(await ui.drawn())
   expect(shown).toContain('binary file')
@@ -592,11 +566,8 @@ test('open with on linux: the command runs detached, like the default opener', {
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.pdf', 'file']] }, status: '', numstat: '' }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
-  await ui.post({ press: `${root}/a.pdf` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a.pdf` }, { in: 'rows' })
+  const ui = await openPane($, clock, root)
+  await doubleClick(ui, `${root}/a.pdf`)
   await clock.settle()
   expect(ran).toContainEqual(['sh', '-c', LINUX_LAUNCH, 'sh', 'evince', `${root}/a.pdf`])
   await ui.unmount()
@@ -608,12 +579,8 @@ test('open with preview: End shows the last screen, an edit reloads the file, a 
   const doc = ['# Doc', '~~~sh', '```', ...body, '~~~', 'after'].join('\n')
   const w: World = { os: 'darwin', env: { HOME: '/Users/k' }, cwd: root, top: '', status: '', numstat: '', dirs: { [root]: [['a.ts', 'file'], ['doc.md', 'file']] }, files: { [`${root}/a.ts`]: body.join('\n'), [`${root}/doc.md`]: doc } }
   const clock = world(on, w, [])
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props })
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
+  const ui = await openPane($, clock, root, 'terminal', scrolledProps)
+  await doubleClick(ui, `${root}/a.ts`)
   await clock.settle()
   await ui.post({ key: 'end' }, { in: 'rows' })
   await clock.settle()
@@ -625,8 +592,7 @@ test('open with preview: End shows the last screen, an edit reloads the file, a 
   await clock.settle()
   expect(JSON.stringify(await ui.drawn())).toContain('changed')
   await ui.post({ key: 'left' }, { in: 'rows' })
-  await ui.post({ press: `${root}/doc.md` }, { in: 'rows' })
-  await ui.post({ press: `${root}/doc.md` }, { in: 'rows' })
+  await doubleClick(ui, `${root}/doc.md`)
   await clock.settle()
   await ui.post({ key: 'down' }, { in: 'rows' })
   await ui.post({ key: 'down' }, { in: 'rows' })
@@ -636,9 +602,7 @@ test('open with preview: End shows the last screen, an edit reloads the file, a 
   shown = JSON.stringify(await ui.drawn())
   expect(shown).toContain('"text":"~~~sh\\nline 1')
   await ui.unmount()
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const again = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props })
+  const again = await openPane($, clock, root, 'terminal', scrolledProps)
   await clock.settle()
   expect(await texts(again)).toContain('doc.md')
   await again.unmount()
@@ -650,12 +614,8 @@ test('open with preview on desktop: the whole file is drawn and the wheel goes t
   const clock = world(on, { os: 'darwin', env: { HOME: '/Users/k' }, cwd: root, top: '', status: '', numstat: '', dirs: { [root]: [['a.ts', 'file']] }, files: { [`${root}/a.ts`]: body } }, [])
   const appScrolls: number[] = []
   on('ui.scroll', (_$: any, e: any) => (appScrolls.push(e.by), {}))
-  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
-  await clock.settle()
-  const props = { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } }
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props })
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a.ts` }, { in: 'rows' })
+  const ui = await openPane($, clock, root, 'desktop', scrolledProps)
+  await doubleClick(ui, `${root}/a.ts`)
   await clock.settle()
   const shown = JSON.stringify(await ui.drawn())
   expect(shown).toContain('line 0')
@@ -667,13 +627,10 @@ test('open with preview on desktop: the whole file is drawn and the wheel goes t
 })
 
 test('an older directory listing never overwrites a newer one', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/scratch'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['old.txt', 'file']] }, status: '', numstat: '', delays: {} }
-  const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const clock = world(on, w, [])
+  const ui = await openPane($, clock, root)
   w.delays = { [root]: [1_000] }
   await ui.press({ key: 'refresh' })
   w.dirs[root] = [['new.txt', 'file']]
@@ -692,9 +649,7 @@ test('a listing error keeps the cached rows and says so', { timeoutMs: 20_000 },
   const root = '/home/k/scratch'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }
   const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   w.denied = [root]
   await ui.press({ key: 'refresh' })
   await clock.settle()
@@ -717,16 +672,13 @@ test('replacing many folders in one batch keeps unchanged nodes and drops what v
 })
 
 test('a cwd change moves the tree and drops the old selection before the next prompt', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const a = '/home/k/repo-a'
   const b = '/home/k/repo-b'
   const c = '/home/k/repo-c'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: a, top: '', dirs: { [a]: [['a.txt', 'file']], [b]: [['b.txt', 'file']], [c]: [['c.txt', 'file']] }, status: '', numstat: '' }
-  const clock = world(on, w, ran)
+  const clock = world(on, w, [])
   on('classic.CwdChanged', () => ({}))
-  await $.session.start({ cwd: a, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, a)
   await ui.post({ press: `${a}/a.txt` }, { in: 'rows' })
   await clock.settle()
   w.cwd = b
@@ -742,15 +694,12 @@ test('a cwd change moves the tree and drops the old selection before the next pr
 })
 
 test('a background git push stays running until its task notification arrives', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, {
     os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.txt', 'file']] }, status: '## main\0', numstat: '',
     tool: e => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: e.command === 'git push' ? 'b1' : 'b2' } }),
-  }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  }, [])
+  const ui = await openPane($, clock, root)
   await $.tool.call({ tool: 'Bash', command: 'git push', run_in_background: true } as any)
   await clock.settle()
   expect(await texts(ui)).toContain('pushing…')
@@ -771,9 +720,7 @@ test('a failed Bash command still refreshes what it changed before failing', { t
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.txt', 'file'], ['b.txt', 'file']] }, status: '## main\0', numstat: '', tool: () => ({ isError: true, result: 'Exit code 1' }) }
   const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   expect(await texts(ui)).toContain(`"id":"${root}/a.txt"`)
   const before = ran.filter(a => a.includes('status')).length
   w.dirs[root] = [['b.txt', 'file']]
@@ -789,9 +736,7 @@ test('git activity is only certified by evidence: HEAD for commits, the exit cod
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.txt', 'file']] }, status: '## main\0', numstat: '', heads: ['abc1234def0'] }
   const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await $.tool.call({ tool: 'Bash', command: 'git commit -m test || true' } as any)
   await clock.settle()
   let shown = await texts(ui)
@@ -818,9 +763,7 @@ test('unknown git verbs count as writers and read-only commands skip git work', 
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['README.md', 'file'], ['gone.txt', 'file']] }, status: '## main\0', numstat: '' }
   const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   const statuses = () => ran.filter(a => a[0] === 'git' && a.includes('status')).length
   let before = statuses()
   await $.tool.call({ tool: 'Bash', command: 'cat README.md' } as any)
@@ -839,13 +782,10 @@ test('unknown git verbs count as writers and read-only commands skip git work', 
 })
 
 test('search matches relative paths, and a refresh or a click in the tree picks up files added since the index was built', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir'], ['alpha.txt', 'file']], [`${root}/src`]: [['a.ts', 'file']] }, status: '## main\0', numstat: '' }
-  const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const clock = world(on, w, [])
+  const ui = await openPane($, clock, root)
   await ui.input({ key: 'q', text: 'src/a.ts', kind: 'change' })
   await clock.settle()
   expect(await texts(ui)).toContain(`"id":"${root}/src/a.ts"`)
@@ -867,9 +807,8 @@ test('search matches relative paths, and a refresh or a click in the tree picks 
 })
 
 test('a pinned path with dot segments resolves to the same folder', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: '/home/k', top: '', dirs: { [root]: [['a.ts', 'file']], [`${root}/src`]: [] }, status: '', numstat: '' }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: '/home/k', top: '', dirs: { [root]: [['a.ts', 'file']], [`${root}/src`]: [] }, status: '', numstat: '' }, [])
   await $.session.start({ cwd: '/home/k', surface: 'terminal', isInteractive: true })
   await clock.settle()
   const r = await $.command.run(fullscreen(`${root}/./src/..`))
@@ -880,9 +819,7 @@ test('a written file whose name holds a newline still shimmers', { timeoutMs: 20
   const ran: Ran = []
   const root = '/home/k/scratch'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a\nb.ts', 'file'], ['c.txt', 'file']] }, status: '', numstat: '', find: `${root}/a\nb.ts\0` }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await $.tool.call({ tool: 'Bash', command: 'touch "a\nb.ts"' } as any)
   await clock.settle()
   expect(ran.find(a => a[0] === 'find')).toContain('-print0')
@@ -891,13 +828,10 @@ test('a written file whose name holds a newline still shimmers', { timeoutMs: 20
 })
 
 test('the pane takes its background from the Omarchy theme and follows a theme switch', { timeoutMs: 20_000 }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file']] }, status: '', numstat: '', theme: { toml: 'background = "#1e1e2e"\ndark_background = "#161622"\n', mtimeMs: 1 } }
-  const clock = world(on, w, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const clock = world(on, w, [])
+  const ui = await openPane($, clock, root)
   await clock.settle()
   expect(await texts(ui)).toContain('"backgroundColor":"#161622"')
   w.theme = { toml: 'background = "#fafafa"\n', mtimeMs: 2 }
@@ -913,9 +847,7 @@ test('without an Omarchy theme the pane keeps the terminal background and nothin
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file']] }, status: '', numstat: '' }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await clock.settle()
   const stats = ran.filter(a => a[0] === 'theme-stat').length
   await clock.advance(10_000)
@@ -943,9 +875,7 @@ test('size column: the toggle swaps dates for sizes, folders are sized with du, 
     status: '## main\0', numstat: '',
     du: { [`${root}/src`]: `2048\t${root}/src\n` },
   }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await clock.settle()
   expect(await texts(ui)).toMatch(STAMP)
   expect(ran.some(a => a[0] === 'du')).toBe(false)
@@ -976,9 +906,7 @@ test('size column on Windows sums file sizes with fs.list instead of du', { time
     dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.ts', 'file'], ['b.ts', 'file'], ['lib', 'dir']], [`${root}/src/lib`]: [['c.ts', 'file']] },
     status: '', numstat: '',
   }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const ui = await openPane($, clock, root)
   await clock.settle()
   expect(await texts(ui)).toContain(' 3 B')
   expect(ran.some(a => a[0] === 'du')).toBe(false)
@@ -986,7 +914,6 @@ test('size column on Windows sums file sizes with fs.list instead of du', { time
 })
 
 test('a folder whose size job goes stale mid-run is sized again instead of waiting forever', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
-  const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, {
     os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root,
@@ -994,10 +921,8 @@ test('a folder whose size job goes stale mid-run is sized again instead of waiti
     status: '## main\0', numstat: '',
     du: { [`${root}/src`]: `2048\t${root}/src\n` },
     duDelays: [1_000],
-  }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  }, [])
+  const ui = await openPane($, clock, root)
   await clock.settle()
   await $.tool.call({ tool: 'Edit', file_path: `${root}/src/a.ts`, old_string: 'a', new_string: 'b' } as any)
   await clock.settle()
@@ -1008,17 +933,14 @@ test('a folder whose size job goes stale mid-run is sized again instead of waiti
 })
 
 test('on Windows a folder size does not walk into linked folders, like du', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
-  const ran: Ran = []
   const root = 'C:/Users/k/proj'
   const clock = world(on, {
     os: 'win32', env: { OS: 'Windows_NT', USERPROFILE: 'C:\\Users\\k' }, cwd: root, top: '',
     dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.ts', 'file'], ['b.ts', 'file'], ['back', 'dir']], [`${root}/src/back`]: [['x', 'file'], ['y', 'file'], ['z', 'file'], ['w', 'file']] },
     links: ['/Users/k/proj/src/back'],
     status: '', numstat: '',
-  }, ran)
-  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-  await clock.settle()
-  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  }, [])
+  const ui = await openPane($, clock, root)
   await clock.settle()
   const shown = await texts(ui)
   expect(shown).toContain(' 2 B')
@@ -1035,12 +957,9 @@ for (const os of ['linux', 'win32'] as const) {
       dirs: { [root]: [['dax.ts', 'file']] }, status: '', numstat: '',
       exits: { [os === 'linux' ? 'sh' : 'powershell']: [7, ''] },
     }, ran)
-    await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+    const ui = await openPane($, clock, root)
     await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
-    await clock.settle()
-    await ui.post({ press: `${root}/dax.ts` }, { in: 'rows' })
-    await ui.post({ press: `${root}/dax.ts` }, { in: 'rows' })
+    await doubleClick(ui, `${root}/dax.ts`)
     await clock.settle()
     expect(ran.some(a => a[0] === 'toast' && a[1]?.includes(`could not open ${root}/dax.ts`) && a[1]?.includes('exit 7'))).toBe(true)
     await ui.unmount()

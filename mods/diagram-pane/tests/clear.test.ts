@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { get, USAGE } from './world'
 
 // /clear keeps the process, so session.start does not fire: only the session
 // id and the transcript change
@@ -14,9 +15,6 @@ const B = [
   { role: 'assistant', text: 'ok', toolUses: [] },
 ]
 const MAP = { title: 'late map', nodes: [{ id: 'x', label: 'old work', kind: 'file' }], edges: [] }
-const USAGE = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
-
-const get = async ($: any) => String(((await $.tool.call({ tool: 'mcp__diagram-pane__diagram_get' } as never)) as { result?: unknown }).result)
 
 test('a new session id starts the pane fresh, and a fork from the old session cannot land in it', async ($, on) => {
   mock.store(on)

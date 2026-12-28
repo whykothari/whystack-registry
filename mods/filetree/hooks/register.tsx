@@ -323,7 +323,7 @@ async function newer($: EngineInterface, paths: string[], sinceMs: number): Prom
 }
 
 function broad(root: string): boolean {
-  return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
+  return root === home || rootOfDisk(root)
 }
 
 function rootOfDisk(root: string): boolean {
@@ -651,7 +651,7 @@ async function sync($: EngineInterface, force = false): Promise<void> {
 
 async function copyPath($: EngineInterface, id: string, absolute: boolean, surface?: string): Promise<void> {
   const t = await get($)
-  const text = !absolute && id !== t.root && inside(t.root, id) ? id.slice(t.root.endsWith('/') ? t.root.length : t.root.length + 1) : id
+  const text = !absolute && id !== t.root && inside(t.root, id) ? relative(t.root, id) : id
   const done = await $.ui.copy({ text, ...(surface ? { surface: surface as 'terminal' } : {}) })
   $.ui.toast(done.isCopied ? `Copied ${text}` : 'Could not copy the path')
 }
@@ -1229,14 +1229,7 @@ export const register: Register = (on, options) => {
     if (mentions.length) {
       void (async () => {
         const found: string[] = []
-        for (const p of mentions) {
-          try {
-            await $.fs.stat(p)
-            found.push(p.replace(/\/$/, ''))
-          } catch {
-            continue
-          }
-        }
+        for (const p of mentions) if (await exists($, p)) found.push(p)
         if (found.length) await reveal($, found)
       })()
     }
@@ -1546,7 +1539,7 @@ export const register: Register = (on, options) => {
             {t.selected ? (
               <Box flexShrink={1}>
                 <Text dimColor wrap="truncate-start">
-                  selected: {t.selected !== t.root && inside(t.root, t.selected) ? t.selected.slice(t.root.endsWith('/') ? t.root.length : t.root.length + 1) : shortPath(t.selected)}
+                  selected: {t.selected !== t.root && inside(t.root, t.selected) ? relative(t.root, t.selected) : shortPath(t.selected)}
                 </Text>
               </Box>
             ) : null}

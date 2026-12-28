@@ -45,6 +45,7 @@ A role skill, such as `marketing`, holds the shared standards and quality bar, a
 | Tool | Skills | Used by |
 | --- | --- | --- |
 | pen-design | pen-design | design |
+| agent-browser | agent-browser | no mode yet |
 | apify | none, MCP server `apify` | engineering, marketing |
 | blender | none, MCP server `blender` | design |
 | canva | none, MCP server `canva` | design, marketing |

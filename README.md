@@ -74,7 +74,7 @@ A tool holds the skills and MCP servers for one outside program or service. Each
 
 ## Use a role
 
-Pick a role per project with `whystack mode <role>`. See [Use a role](https://github.com/whykothari/whystack#use-a-role) and [Stack config](https://github.com/whykothari/whystack#stack-config) in the whystack README.
+Pick a role per project with `whystack mode <role>`. See [Use a role](https://github.com/whykothari/whystack/blob/main/docs/guide.md#use-a-role) and [Stack config](https://github.com/whykothari/whystack/blob/main/docs/guide.md#stack-config) in the whystack guide.
 
 ## How to
 
